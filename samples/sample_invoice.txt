@@ -1,0 +1,19 @@
+INVOICE
+-------
+Invoice Number: INV-2025-001
+Invoice Date: 2025-01-15
+Due Date: 2025-02-15
+
+Vendor: Acme Corporation
+Tax ID: ACME987654321
+Customer: Beta Industries Ltd
+
+Description              Qty    Unit Price    Line Total
+--------------------------------------------------------
+Generic Widget A         2.0    400.00        800.00
+Premium Widget B         1.0    200.00        200.00
+
+Subtotal: 1000.00
+Tax (18%): 180.00
+Total Amount: 1180.00
+Currency: USD

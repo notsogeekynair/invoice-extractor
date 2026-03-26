@@ -1,0 +1,238 @@
+openapi: "3.0.3"
+info:
+  title: Invoice / Document Extractor API
+  description: >
+    Dual-mode invoice extraction: text-based (PyMuPDF + regex) or
+    OCR/layout (Azure Document Intelligence). Designed for Copilot Studio
+    custom action import.
+  version: "1.0.0"
+  contact:
+    name: Platform Team
+
+servers:
+  - url: https://<your-function-app>.azurewebsites.net/api
+    description: Production
+
+paths:
+  /extract:
+    post:
+      operationId: extractInvoice
+      summary: Extract structured fields from an invoice or document
+      description: >
+        Accepts a base64-encoded PDF document. In auto mode the service
+        selects the best extraction strategy. Returns structured invoice
+        fields with per-field confidence and actionable issues.
+      security:
+        - functionKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtractRequest"
+            example:
+              mode: auto
+              document:
+                content: "JVBERi0xLjQK..."
+                filename: "invoice.pdf"
+                mimeType: "application/pdf"
+              hints:
+                expectedVendor: "Acme Corp"
+                currency: USD
+      responses:
+        "200":
+          description: Successful extraction
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExtractResponse"
+        "400":
+          description: Bad request (invalid JSON or base64)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Request schema validation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal extraction error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    functionKey:
+      type: apiKey
+      in: header
+      name: x-functions-key
+
+  schemas:
+    # ------------------------------------------------------------------ #
+    # Request
+    # ------------------------------------------------------------------ #
+    ExtractRequest:
+      type: object
+      required: [document]
+      properties:
+        mode:
+          type: string
+          enum: [auto, text, docintelligence]
+          default: auto
+          description: >
+            auto → service selects best strategy;
+            text → PyMuPDF + regex only;
+            docintelligence → Azure Document Intelligence only.
+        document:
+          $ref: "#/components/schemas/DocumentPayload"
+        hints:
+          $ref: "#/components/schemas/ExtractionHints"
+
+    DocumentPayload:
+      type: object
+      required: [content, filename]
+      properties:
+        content:
+          type: string
+          format: byte
+          description: Base64-encoded document bytes
+        filename:
+          type: string
+          example: invoice.pdf
+        mimeType:
+          type: string
+          default: application/pdf
+          example: application/pdf
+
+    ExtractionHints:
+      type: object
+      properties:
+        expectedVendor:
+          type: string
+          description: Expected vendor name for confidence boosting
+        currency:
+          type: string
+          description: ISO 4217 currency code hint (e.g. USD)
+        locale:
+          type: string
+          description: Locale hint for date parsing (e.g. en-US)
+
+    # ------------------------------------------------------------------ #
+    # Response
+    # ------------------------------------------------------------------ #
+    ExtractResponse:
+      type: object
+      properties:
+        modeUsed:
+          type: string
+          enum: [auto, text, docintelligence]
+        correlationId:
+          type: string
+          format: uuid
+        summary:
+          $ref: "#/components/schemas/InvoiceSummary"
+        lineItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/LineItem"
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/Issue"
+        nextActions:
+          type: array
+          items:
+            type: string
+          description: Recommended follow-up actions for the Copilot Studio agent
+          example: [CONFIRM_LOW_CONFIDENCE_FIELDS, REVIEW_LINE_ITEMS]
+
+    InvoiceSummary:
+      type: object
+      properties:
+        invoiceNumber:
+          $ref: "#/components/schemas/FieldValue"
+        invoiceDate:
+          $ref: "#/components/schemas/FieldValue"
+        dueDate:
+          $ref: "#/components/schemas/FieldValue"
+        vendorName:
+          $ref: "#/components/schemas/FieldValue"
+        vendorTaxId:
+          $ref: "#/components/schemas/FieldValue"
+        customerName:
+          $ref: "#/components/schemas/FieldValue"
+        subtotal:
+          $ref: "#/components/schemas/FieldValue"
+        taxAmount:
+          $ref: "#/components/schemas/FieldValue"
+        totalAmount:
+          $ref: "#/components/schemas/FieldValue"
+        currency:
+          $ref: "#/components/schemas/FieldValue"
+
+    FieldValue:
+      type: object
+      properties:
+        value:
+          description: Extracted value (string, number, or null)
+          nullable: true
+        confidence:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: Extraction confidence (0–1)
+        source:
+          type: string
+          description: "Source of extraction: regex | docint | fallback"
+
+    LineItem:
+      type: object
+      properties:
+        description:
+          type: string
+        quantity:
+          type: number
+          format: float
+        unitPrice:
+          type: number
+          format: float
+        lineTotal:
+          type: number
+          format: float
+        unitOfMeasure:
+          type: string
+
+    Issue:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+            - LOW_CONFIDENCE
+            - MISSING_FIELD
+            - TOTAL_MISMATCH
+            - FORCED_MODE
+            - EXTRACTION_ERROR
+        severity:
+          type: string
+          enum: [info, warning, error]
+        message:
+          type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        correlationId:
+          type: string
+          format: uuid
+        error:
+          type: string
+        detail:
+          type: string
+          nullable: true
